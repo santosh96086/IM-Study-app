@@ -1,0 +1,276 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Student or Admin user profile with role-based access control.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID matching document ID." },
+        "displayName": { "type": "string", "description": "Full name of the user." },
+        "email": { "type": "string", "format": "email", "description": "Verified account email address." },
+        "mobileNumber": { "type": "string", "description": "Optional mobile number." },
+        "photoUrl": { "type": "string", "description": "Profile avatar URL." },
+        "role": { "type": "string", "enum": ["STUDENT", "ADMIN", "SUPER_ADMIN"], "description": "Authoritative user role." },
+        "active": { "type": "boolean", "description": "Whether account is active." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "email", "role", "active", "createdAt", "updatedAt"]
+    },
+    "UserRole": {
+      "title": "UserRole",
+      "description": "Authoritative RBAC role record managed by Super Admin.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["STUDENT", "ADMIN", "SUPER_ADMIN"] },
+        "assignedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "displayName", "role", "assignedBy", "createdAt", "updatedAt"]
+    },
+    "AdminPermission": {
+      "title": "AdminPermission",
+      "description": "Granular permissions granted to an Admin user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "canManageStudents": { "type": "boolean" },
+        "canManageVideos": { "type": "boolean" },
+        "canManagePdfs": { "type": "boolean" },
+        "canManageCourses": { "type": "boolean" },
+        "canManageDrive": { "type": "boolean" },
+        "canSendNotifications": { "type": "boolean" },
+        "updatedBy": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "canManageStudents", "canManageVideos", "canManagePdfs", "canManageCourses", "canManageDrive", "canSendNotifications", "updatedBy", "updatedAt"]
+    },
+    "Course": {
+      "title": "Course",
+      "description": "Academic course containing subjects, chapters, videos, and PDFs.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "instructorName": { "type": "string" },
+        "thumbnailUrl": { "type": "string" },
+        "published": { "type": "boolean" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "description", "instructorName", "published", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Subject": {
+      "title": "Subject",
+      "description": "Subject under a course.",
+      "type": "object",
+      "properties": {
+        "courseId": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "sortOrder": { "type": "integer" },
+        "published": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["courseId", "title", "sortOrder", "published", "createdAt", "updatedAt"]
+    },
+    "Chapter": {
+      "title": "Chapter",
+      "description": "Chapter under a subject and course.",
+      "type": "object",
+      "properties": {
+        "courseId": { "type": "string" },
+        "subjectId": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "sortOrder": { "type": "integer" },
+        "published": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["courseId", "subjectId", "title", "sortOrder", "published", "createdAt", "updatedAt"]
+    },
+    "VideoLecture": {
+      "title": "VideoLecture",
+      "description": "Video lecture entry linked to direct URL, device upload, or Google Drive account.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "courseId": { "type": "string" },
+        "subjectId": { "type": "string" },
+        "chapterId": { "type": "string" },
+        "topic": { "type": "string" },
+        "thumbnailUrl": { "type": "string" },
+        "videoUrl": { "type": "string" },
+        "driveAccountId": { "type": "string" },
+        "driveFileId": { "type": "string" },
+        "sourceType": { "type": "string", "enum": ["URL", "GOOGLE_DRIVE", "DEVICE_UPLOAD"] },
+        "durationSeconds": { "type": "integer" },
+        "published": { "type": "boolean" },
+        "viewCount": { "type": "integer" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "description", "courseId", "subjectId", "chapterId", "topic", "videoUrl", "sourceType", "durationSeconds", "published", "viewCount", "createdBy", "createdAt", "updatedAt"]
+    },
+    "VideoWatchProgress": {
+      "title": "VideoWatchProgress",
+      "description": "Individual student watch history and resume playback position.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "videoId": { "type": "string" },
+        "videoTitle": { "type": "string" },
+        "courseId": { "type": "string" },
+        "thumbnailUrl": { "type": "string" },
+        "positionMs": { "type": "integer" },
+        "durationMs": { "type": "integer" },
+        "progressPercent": { "type": "integer" },
+        "completed": { "type": "boolean" },
+        "lastWatchedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "videoId", "videoTitle", "courseId", "positionMs", "durationMs", "progressPercent", "completed", "lastWatchedAt", "createdAt", "updatedAt"]
+    },
+    "PdfMaterial": {
+      "title": "PdfMaterial",
+      "description": "PDF study material linked to direct URL, device upload, or Google Drive account.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "courseId": { "type": "string" },
+        "subjectId": { "type": "string" },
+        "chapterId": { "type": "string" },
+        "topic": { "type": "string" },
+        "thumbnailUrl": { "type": "string" },
+        "pdfUrl": { "type": "string" },
+        "driveAccountId": { "type": "string" },
+        "driveFileId": { "type": "string" },
+        "sourceType": { "type": "string", "enum": ["URL", "GOOGLE_DRIVE", "DEVICE_UPLOAD"] },
+        "pageCount": { "type": "integer" },
+        "downloadEnabled": { "type": "boolean" },
+        "searchableText": { "type": "string" },
+        "published": { "type": "boolean" },
+        "readCount": { "type": "integer" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "description", "courseId", "subjectId", "chapterId", "topic", "pdfUrl", "sourceType", "pageCount", "downloadEnabled", "published", "readCount", "createdBy", "createdAt", "updatedAt"]
+    },
+    "PdfReadingProgress": {
+      "title": "PdfReadingProgress",
+      "description": "Individual student PDF reading history and last read page.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "pdfId": { "type": "string" },
+        "pdfTitle": { "type": "string" },
+        "courseId": { "type": "string" },
+        "thumbnailUrl": { "type": "string" },
+        "lastPage": { "type": "integer" },
+        "totalPages": { "type": "integer" },
+        "progressPercent": { "type": "integer" },
+        "lastReadAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "pdfId", "pdfTitle", "courseId", "lastPage", "totalPages", "progressPercent", "lastReadAt", "createdAt", "updatedAt"]
+    },
+    "GoogleDriveAccount": {
+      "title": "GoogleDriveAccount",
+      "description": "Metadata for connected Google Drive accounts (no OAuth secrets stored on client).",
+      "type": "object",
+      "properties": {
+        "accountEmail": { "type": "string", "format": "email" },
+        "displayLabel": { "type": "string" },
+        "folderId": { "type": "string" },
+        "folderName": { "type": "string" },
+        "status": { "type": "string", "enum": ["CONNECTED", "NEEDS_RECONNECT", "DISCONNECTED"] },
+        "storageUsedLabel": { "type": "string" },
+        "fileCount": { "type": "integer" },
+        "oauthBackendConfigured": { "type": "boolean" },
+        "addedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["accountEmail", "displayLabel", "folderId", "folderName", "status", "storageUsedLabel", "fileCount", "oauthBackendConfigured", "addedBy", "createdAt", "updatedAt"]
+    },
+    "AppNotification": {
+      "title": "AppNotification",
+      "description": "In-app announcement notification sent by Admin to students.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "type": { "type": "string", "enum": ["NEW_VIDEO", "NEW_PDF", "NEW_COURSE", "ANNOUNCEMENT"] },
+        "targetId": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "createdByName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "message", "type", "createdBy", "createdByName", "createdAt", "updatedAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Immutable administrative audit log entry.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string" },
+        "actorEmail": { "type": "string" },
+        "actorName": { "type": "string" },
+        "action": { "type": "string" },
+        "targetType": { "type": "string" },
+        "targetId": { "type": "string" },
+        "details": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorEmail", "actorName", "action", "targetType", "targetId", "details", "createdAt"]
+    },
+    "AppSettings": {
+      "title": "AppSettings",
+      "description": "Global non-secret app metadata and Drive backend endpoint settings.",
+      "type": "object",
+      "properties": {
+        "appName": { "type": "string" },
+        "developerName": { "type": "string" },
+        "developerEmail": { "type": "string" },
+        "developerMobile": { "type": "string" },
+        "primaryAdminEmail": { "type": "string" },
+        "welcomeMessage": { "type": "string" },
+        "driveOAuthClientId": { "type": "string" },
+        "driveBackendUrl": { "type": "string" },
+        "updatedBy": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["appName", "developerName", "developerEmail", "developerMobile", "primaryAdminEmail", "welcomeMessage", "updatedBy", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": "UserProfile", "description": "User profiles isolated to owner and admins." },
+    "/user_roles/{userId}": { "schema": "UserRole", "description": "Authoritative RBAC role assignments." },
+    "/admin_permissions/{userId}": { "schema": "AdminPermission", "description": "Granular admin feature permissions." },
+    "/courses/{courseId}": { "schema": "Course", "description": "Published courses visible to students; all visible to admins." },
+    "/subjects/{subjectId}": { "schema": "Subject", "description": "Course subjects." },
+    "/chapters/{chapterId}": { "schema": "Chapter", "description": "Subject chapters." },
+    "/videos/{videoId}": { "schema": "VideoLecture", "description": "Video lectures library." },
+    "/users/{userId}/video_watch_progress/{videoId}": { "schema": "VideoWatchProgress", "description": "Per-student resume watching progress." },
+    "/pdf_materials/{pdfId}": { "schema": "PdfMaterial", "description": "PDF study materials library." },
+    "/users/{userId}/pdf_reading_progress/{pdfId}": { "schema": "PdfReadingProgress", "description": "Per-student PDF reading progress." },
+    "/google_drive_accounts/{accountId}": { "schema": "GoogleDriveAccount", "description": "Connected Google Drive account metadata (admins only)." },
+    "/notifications/{notificationId}": { "schema": "AppNotification", "description": "Announcements and content notifications." },
+    "/activity_logs/{logId}": { "schema": "ActivityLog", "description": "Immutable admin activity audit trail." },
+    "/app_settings/{settingId}": { "schema": "AppSettings", "description": "Global application settings." }
+  }
+}

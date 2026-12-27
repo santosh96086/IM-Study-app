@@ -1,0 +1,6 @@
+{
+  "name": "IM Study App",
+  "description": "Online learning platform by Mausam Kumari with Admin and Student panels, video library with resume watching, interactive PDF reader, courses, and multi-account Google Drive management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

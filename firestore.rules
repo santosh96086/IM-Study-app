@@ -1,0 +1,536 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isSignedIn() { return request.auth != null; }
+    function isOwner(userId) { return isSignedIn() && request.auth.uid == userId; }
+
+    function isVerifiedEmail(targetEmail) {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == targetEmail;
+    }
+
+    // Verified owner/primary admin emails for initial Super Admin bootstrap.
+    // Note: madhubalachoudhary2@gmail.com matches owner's intended primary admin (pending confirmation).
+    // themask96086@gmail.com is the project owner email for workspace verification.
+    function isBootstrapSuperAdmin() {
+      return isVerifiedEmail('madhubalachoudhary2@gmail.com')
+        || isVerifiedEmail('themask96086@gmail.com');
+    }
+
+    function roleDocPath(uid) {
+      return /databases/$(database)/documents/user_roles/$(uid);
+    }
+
+    function isSuperAdmin() {
+      return isBootstrapSuperAdmin()
+        || (isSignedIn() && exists(roleDocPath(request.auth.uid)) && get(roleDocPath(request.auth.uid)).data.role == 'SUPER_ADMIN');
+    }
+
+    function isAdmin() {
+      return isBootstrapSuperAdmin()
+        || (isSignedIn() && exists(roleDocPath(request.auth.uid)) && get(roleDocPath(request.auth.uid)).data.role in ['ADMIN', 'SUPER_ADMIN']);
+    }
+
+    function isOptString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidRole(role) {
+      return role in ['STUDENT', 'ADMIN', 'SUPER_ADMIN'];
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // Validation helpers
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && isOptString(data, 'mobileNumber', 25)
+        && isOptString(data, 'photoUrl', 1000)
+        && isValidRole(data.role)
+        && data.active is bool
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidUserRole(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && isValidRole(data.role)
+        && data.assignedBy is string && data.assignedBy.size() >= 1 && data.assignedBy.size() <= 128
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAdminPermission(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128
+        && data.canManageStudents is bool
+        && data.canManageVideos is bool
+        && data.canManagePdfs is bool
+        && data.canManageCourses is bool
+        && data.canManageDrive is bool
+        && data.canSendNotifications is bool
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCourse(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.description is string && data.description.size() <= 2000
+        && data.instructorName is string && data.instructorName.size() >= 1 && data.instructorName.size() <= 120
+        && isOptString(data, 'thumbnailUrl', 1000)
+        && data.published is bool
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSubject(data) {
+      return data.courseId is string && isValidId(data.courseId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && isOptString(data, 'description', 1000)
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 10000
+        && data.published is bool
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidChapter(data) {
+      return data.courseId is string && isValidId(data.courseId)
+        && data.subjectId is string && isValidId(data.subjectId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && isOptString(data, 'description', 1000)
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 10000
+        && data.published is bool
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidVideo(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.description is string && data.description.size() <= 4000
+        && data.courseId is string && isValidId(data.courseId)
+        && data.subjectId is string && isValidId(data.subjectId)
+        && data.chapterId is string && isValidId(data.chapterId)
+        && data.topic is string && data.topic.size() <= 200
+        && isOptString(data, 'thumbnailUrl', 1000)
+        && data.videoUrl is string && data.videoUrl.size() <= 2000
+        && isOptString(data, 'driveAccountId', 128)
+        && isOptString(data, 'driveFileId', 256)
+        && data.sourceType in ['URL', 'GOOGLE_DRIVE', 'DEVICE_UPLOAD']
+        && data.durationSeconds is int && data.durationSeconds >= 0 && data.durationSeconds <= 86400
+        && data.published is bool
+        && data.viewCount is int && data.viewCount >= 0
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidVideoProgress(data, userId, videoId) {
+      return data.userId == userId
+        && data.videoId == videoId
+        && data.videoTitle is string && data.videoTitle.size() >= 1 && data.videoTitle.size() <= 200
+        && data.courseId is string && isValidId(data.courseId)
+        && isOptString(data, 'thumbnailUrl', 1000)
+        && data.positionMs is int && data.positionMs >= 0 && data.positionMs <= 86400000
+        && data.durationMs is int && data.durationMs >= 0 && data.durationMs <= 86400000
+        && data.progressPercent is int && data.progressPercent >= 0 && data.progressPercent <= 100
+        && data.completed is bool
+        && isValidTimestamp(data.lastWatchedAt)
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPdf(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.description is string && data.description.size() <= 4000
+        && data.courseId is string && isValidId(data.courseId)
+        && data.subjectId is string && isValidId(data.subjectId)
+        && data.chapterId is string && isValidId(data.chapterId)
+        && data.topic is string && data.topic.size() <= 200
+        && isOptString(data, 'thumbnailUrl', 1000)
+        && data.pdfUrl is string && data.pdfUrl.size() <= 2000
+        && isOptString(data, 'driveAccountId', 128)
+        && isOptString(data, 'driveFileId', 256)
+        && data.sourceType in ['URL', 'GOOGLE_DRIVE', 'DEVICE_UPLOAD']
+        && data.pageCount is int && data.pageCount >= 0 && data.pageCount <= 10000
+        && data.downloadEnabled is bool
+        && isOptString(data, 'searchableText', 20000)
+        && data.published is bool
+        && data.readCount is int && data.readCount >= 0
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPdfProgress(data, userId, pdfId) {
+      return data.userId == userId
+        && data.pdfId == pdfId
+        && data.pdfTitle is string && data.pdfTitle.size() >= 1 && data.pdfTitle.size() <= 200
+        && data.courseId is string && isValidId(data.courseId)
+        && isOptString(data, 'thumbnailUrl', 1000)
+        && data.lastPage is int && data.lastPage >= 1 && data.lastPage <= 10000
+        && data.totalPages is int && data.totalPages >= 1 && data.totalPages <= 10000
+        && data.progressPercent is int && data.progressPercent >= 0 && data.progressPercent <= 100
+        && isValidTimestamp(data.lastReadAt)
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDriveAccount(data) {
+      return data.accountEmail is string && data.accountEmail.size() >= 3 && data.accountEmail.size() <= 200
+        && data.displayLabel is string && data.displayLabel.size() >= 1 && data.displayLabel.size() <= 120
+        && data.folderId is string && data.folderId.size() <= 256
+        && data.folderName is string && data.folderName.size() <= 200
+        && data.status in ['CONNECTED', 'NEEDS_RECONNECT', 'DISCONNECTED']
+        && data.storageUsedLabel is string && data.storageUsedLabel.size() <= 60
+        && data.fileCount is int && data.fileCount >= 0
+        && data.oauthBackendConfigured is bool
+        && data.addedBy is string && data.addedBy.size() >= 1 && data.addedBy.size() <= 128
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidNotification(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 2000
+        && data.type in ['NEW_VIDEO', 'NEW_PDF', 'NEW_COURSE', 'ANNOUNCEMENT']
+        && isOptString(data, 'targetId', 128)
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 120
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidActivityLog(data) {
+      return data.actorUid is string && data.actorUid == request.auth.uid
+        && data.actorEmail is string && data.actorEmail.size() <= 200
+        && data.actorName is string && data.actorName.size() <= 120
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 120
+        && data.targetType is string && data.targetType.size() >= 1 && data.targetType.size() <= 80
+        && data.targetId is string && data.targetId.size() <= 128
+        && data.details is string && data.details.size() <= 1000
+        && isValidTimestamp(data.createdAt);
+    }
+
+    function isValidAppSettings(data) {
+      return data.appName is string && data.appName.size() >= 1 && data.appName.size() <= 80
+        && data.developerName is string && data.developerName.size() <= 120
+        && data.developerEmail is string && data.developerEmail.size() <= 200
+        && data.developerMobile is string && data.developerMobile.size() <= 30
+        && data.primaryAdminEmail is string && data.primaryAdminEmail.size() <= 200
+        && data.welcomeMessage is string && data.welcomeMessage.size() <= 500
+        && isOptString(data, 'driveOAuthClientId', 300)
+        && isOptString(data, 'driveBackendUrl', 500)
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    // 1. Users (PII restricted to owner or Admin)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && incoming().userId == request.auth.uid
+        && incoming().keys().hasAll(['userId', 'displayName', 'email', 'role', 'active', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['userId', 'displayName', 'email', 'mobileNumber', 'photoUrl', 'role', 'active', 'createdAt', 'updatedAt'])
+        && isValidUserProfile(incoming())
+        && (
+          incoming().role == 'STUDENT'
+          || (incoming().role == 'SUPER_ADMIN' && isBootstrapSuperAdmin())
+        );
+
+      allow update: if isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && (
+          // Self-update: cannot alter role or active status
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'mobileNumber', 'photoUrl', 'updatedAt']))
+          // Admin: can activate/deactivate students, cannot escalate to SUPER_ADMIN
+          || (isAdmin() && !isSuperAdmin() && existing().role == 'STUDENT' && incoming().role == 'STUDENT'
+              && incoming().diff(existing()).affectedKeys().hasOnly(['active', 'displayName', 'mobileNumber', 'updatedAt']))
+          // Super Admin: full profile & role management
+          || (isSuperAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'mobileNumber', 'photoUrl', 'role', 'active', 'updatedAt']))
+        );
+
+      allow delete: if isValidId(userId) && isSuperAdmin();
+
+      // 8. Per-user Video Watch Progress (Resume Watching)
+      match /video_watch_progress/{videoId} {
+        allow get: if isValidId(userId) && isValidId(videoId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+
+        allow create: if isValidId(userId) && isValidId(videoId)
+          && isOwner(userId)
+          && incoming().keys().hasAll(['userId', 'videoId', 'videoTitle', 'courseId', 'positionMs', 'durationMs', 'progressPercent', 'completed', 'lastWatchedAt', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['userId', 'videoId', 'videoTitle', 'courseId', 'thumbnailUrl', 'positionMs', 'durationMs', 'progressPercent', 'completed', 'lastWatchedAt', 'createdAt', 'updatedAt'])
+          && isValidVideoProgress(incoming(), userId, videoId);
+
+        allow update: if isValidId(userId) && isValidId(videoId)
+          && isOwner(userId)
+          && isValidVideoProgress(incoming(), userId, videoId)
+          && incoming().userId == existing().userId
+          && incoming().videoId == existing().videoId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['videoTitle', 'courseId', 'thumbnailUrl', 'positionMs', 'durationMs', 'progressPercent', 'completed', 'lastWatchedAt', 'updatedAt']);
+
+        allow delete: if isValidId(userId) && isValidId(videoId) && (isOwner(userId) || isSuperAdmin());
+      }
+
+      // 10. Per-user PDF Reading Progress (Last Read Page)
+      match /pdf_reading_progress/{pdfId} {
+        allow get: if isValidId(userId) && isValidId(pdfId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+
+        allow create: if isValidId(userId) && isValidId(pdfId)
+          && isOwner(userId)
+          && incoming().keys().hasAll(['userId', 'pdfId', 'pdfTitle', 'courseId', 'lastPage', 'totalPages', 'progressPercent', 'lastReadAt', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['userId', 'pdfId', 'pdfTitle', 'courseId', 'thumbnailUrl', 'lastPage', 'totalPages', 'progressPercent', 'lastReadAt', 'createdAt', 'updatedAt'])
+          && isValidPdfProgress(incoming(), userId, pdfId);
+
+        allow update: if isValidId(userId) && isValidId(pdfId)
+          && isOwner(userId)
+          && isValidPdfProgress(incoming(), userId, pdfId)
+          && incoming().userId == existing().userId
+          && incoming().pdfId == existing().pdfId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['pdfTitle', 'courseId', 'thumbnailUrl', 'lastPage', 'totalPages', 'progressPercent', 'lastReadAt', 'updatedAt']);
+
+        allow delete: if isValidId(userId) && isValidId(pdfId) && (isOwner(userId) || isSuperAdmin());
+      }
+    }
+
+    // 2. Authoritative User Roles (Only Super Admin assigns/revokes Admin or Super Admin)
+    match /user_roles/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(userId)
+        && incoming().keys().hasAll(['userId', 'email', 'displayName', 'role', 'assignedBy', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['userId', 'email', 'displayName', 'role', 'assignedBy', 'createdAt', 'updatedAt'])
+        && incoming().userId == userId
+        && isValidUserRole(incoming())
+        && (
+          (isOwner(userId) && isBootstrapSuperAdmin() && incoming().role == 'SUPER_ADMIN')
+          || isSuperAdmin()
+        );
+
+      allow update: if isValidId(userId)
+        && isSuperAdmin()
+        && isValidUserRole(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'role', 'assignedBy', 'updatedAt']);
+
+      allow delete: if isValidId(userId) && isSuperAdmin();
+    }
+
+    // 3. Admin Permissions (Managed exclusively by Super Admin)
+    match /admin_permissions/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isSuperAdmin());
+      allow list: if isSuperAdmin();
+
+      allow create, update: if isValidId(userId)
+        && isSuperAdmin()
+        && incoming().userId == userId
+        && incoming().keys().hasAll(['userId', 'canManageStudents', 'canManageVideos', 'canManagePdfs', 'canManageCourses', 'canManageDrive', 'canSendNotifications', 'updatedBy', 'updatedAt'])
+        && incoming().keys().hasOnly(['userId', 'canManageStudents', 'canManageVideos', 'canManagePdfs', 'canManageCourses', 'canManageDrive', 'canSendNotifications', 'updatedBy', 'updatedAt'])
+        && isValidAdminPermission(incoming());
+
+      allow delete: if isValidId(userId) && isSuperAdmin();
+    }
+
+    // 4. Courses
+    match /courses/{courseId} {
+      allow get: if isValidId(courseId) && isSignedIn() && (existing().published == true || isAdmin());
+      allow list: if isSignedIn() && (existing().published == true || isAdmin());
+
+      allow create: if isValidId(courseId) && isAdmin()
+        && incoming().createdBy == request.auth.uid
+        && incoming().keys().hasAll(['title', 'description', 'instructorName', 'published', 'createdBy', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['title', 'description', 'instructorName', 'thumbnailUrl', 'published', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidCourse(incoming());
+
+      allow update: if isValidId(courseId) && isAdmin()
+        && isValidCourse(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'instructorName', 'thumbnailUrl', 'published', 'updatedAt']);
+
+      allow delete: if isValidId(courseId) && isAdmin();
+    }
+
+    // 5. Subjects
+    match /subjects/{subjectId} {
+      allow get: if isValidId(subjectId) && isSignedIn() && (existing().published == true || isAdmin());
+      allow list: if isSignedIn() && (existing().published == true || isAdmin());
+
+      allow create: if isValidId(subjectId) && isAdmin()
+        && incoming().keys().hasAll(['courseId', 'title', 'sortOrder', 'published', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['courseId', 'title', 'description', 'sortOrder', 'published', 'createdAt', 'updatedAt'])
+        && isValidSubject(incoming());
+
+      allow update: if isValidId(subjectId) && isAdmin()
+        && isValidSubject(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['courseId', 'title', 'description', 'sortOrder', 'published', 'updatedAt']);
+
+      allow delete: if isValidId(subjectId) && isAdmin();
+    }
+
+    // 6. Chapters
+    match /chapters/{chapterId} {
+      allow get: if isValidId(chapterId) && isSignedIn() && (existing().published == true || isAdmin());
+      allow list: if isSignedIn() && (existing().published == true || isAdmin());
+
+      allow create: if isValidId(chapterId) && isAdmin()
+        && incoming().keys().hasAll(['courseId', 'subjectId', 'title', 'sortOrder', 'published', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['courseId', 'subjectId', 'title', 'description', 'sortOrder', 'published', 'createdAt', 'updatedAt'])
+        && isValidChapter(incoming());
+
+      allow update: if isValidId(chapterId) && isAdmin()
+        && isValidChapter(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['courseId', 'subjectId', 'title', 'description', 'sortOrder', 'published', 'updatedAt']);
+
+      allow delete: if isValidId(chapterId) && isAdmin();
+    }
+
+    // 7. Video Lectures
+    match /videos/{videoId} {
+      allow get: if isValidId(videoId) && isSignedIn() && (existing().published == true || isAdmin());
+      allow list: if isSignedIn() && (existing().published == true || isAdmin());
+
+      allow create: if isValidId(videoId) && isAdmin()
+        && incoming().createdBy == request.auth.uid
+        && incoming().keys().hasAll(['title', 'description', 'courseId', 'subjectId', 'chapterId', 'topic', 'videoUrl', 'sourceType', 'durationSeconds', 'published', 'viewCount', 'createdBy', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['title', 'description', 'courseId', 'subjectId', 'chapterId', 'topic', 'thumbnailUrl', 'videoUrl', 'driveAccountId', 'driveFileId', 'sourceType', 'durationSeconds', 'published', 'viewCount', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidVideo(incoming());
+
+      allow update: if isValidId(videoId) && isSignedIn() && isValidVideo(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'courseId', 'subjectId', 'chapterId', 'topic', 'thumbnailUrl', 'videoUrl', 'driveAccountId', 'driveFileId', 'sourceType', 'durationSeconds', 'published', 'viewCount', 'updatedAt']))
+          // Student can increment viewCount by exactly 1 on published videos
+          || (existing().published == true
+              && incoming().diff(existing()).affectedKeys().hasOnly(['viewCount'])
+              && incoming().viewCount == existing().viewCount + 1)
+        );
+
+      allow delete: if isValidId(videoId) && isAdmin();
+    }
+
+    // 9. PDF Study Materials
+    match /pdf_materials/{pdfId} {
+      allow get: if isValidId(pdfId) && isSignedIn() && (existing().published == true || isAdmin());
+      allow list: if isSignedIn() && (existing().published == true || isAdmin());
+
+      allow create: if isValidId(pdfId) && isAdmin()
+        && incoming().createdBy == request.auth.uid
+        && incoming().keys().hasAll(['title', 'description', 'courseId', 'subjectId', 'chapterId', 'topic', 'pdfUrl', 'sourceType', 'pageCount', 'downloadEnabled', 'published', 'readCount', 'createdBy', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['title', 'description', 'courseId', 'subjectId', 'chapterId', 'topic', 'thumbnailUrl', 'pdfUrl', 'driveAccountId', 'driveFileId', 'sourceType', 'pageCount', 'downloadEnabled', 'searchableText', 'published', 'readCount', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidPdf(incoming());
+
+      allow update: if isValidId(pdfId) && isSignedIn() && isValidPdf(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'courseId', 'subjectId', 'chapterId', 'topic', 'thumbnailUrl', 'pdfUrl', 'driveAccountId', 'driveFileId', 'sourceType', 'pageCount', 'downloadEnabled', 'searchableText', 'published', 'readCount', 'updatedAt']))
+          // Student can increment readCount by exactly 1 on published PDFs
+          || (existing().published == true
+              && incoming().diff(existing()).affectedKeys().hasOnly(['readCount'])
+              && incoming().readCount == existing().readCount + 1)
+        );
+
+      allow delete: if isValidId(pdfId) && isAdmin();
+    }
+
+    // 11. Google Drive Accounts Metadata (Admins only; no tokens stored in Firestore)
+    match /google_drive_accounts/{accountId} {
+      allow get: if isValidId(accountId) && isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isValidId(accountId) && isAdmin()
+        && incoming().addedBy == request.auth.uid
+        && incoming().keys().hasAll(['accountEmail', 'displayLabel', 'folderId', 'folderName', 'status', 'storageUsedLabel', 'fileCount', 'oauthBackendConfigured', 'addedBy', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['accountEmail', 'displayLabel', 'folderId', 'folderName', 'status', 'storageUsedLabel', 'fileCount', 'oauthBackendConfigured', 'addedBy', 'createdAt', 'updatedAt'])
+        && isValidDriveAccount(incoming());
+
+      allow update: if isValidId(accountId) && isAdmin()
+        && isValidDriveAccount(incoming())
+        && incoming().addedBy == existing().addedBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['accountEmail', 'displayLabel', 'folderId', 'folderName', 'status', 'storageUsedLabel', 'fileCount', 'oauthBackendConfigured', 'updatedAt']);
+
+      allow delete: if isValidId(accountId) && isAdmin();
+    }
+
+    // 12. Notifications (Signed-in read; Admin create/delete)
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && isSignedIn();
+      allow list: if isSignedIn();
+
+      allow create: if isValidId(notificationId) && isAdmin()
+        && incoming().createdBy == request.auth.uid
+        && incoming().keys().hasAll(['title', 'message', 'type', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['title', 'message', 'type', 'targetId', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'])
+        && isValidNotification(incoming());
+
+      allow update: if isValidId(notificationId) && isAdmin()
+        && isValidNotification(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'message', 'type', 'targetId', 'updatedAt']);
+
+      allow delete: if isValidId(notificationId) && isAdmin();
+    }
+
+    // 13. Activity Logs (Immutable audit log: Admin read & create only)
+    match /activity_logs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isValidId(logId) && isAdmin()
+        && incoming().keys().hasAll(['actorUid', 'actorEmail', 'actorName', 'action', 'targetType', 'targetId', 'details', 'createdAt'])
+        && incoming().keys().hasOnly(['actorUid', 'actorEmail', 'actorName', 'action', 'targetType', 'targetId', 'details', 'createdAt'])
+        && isValidActivityLog(incoming());
+
+      allow update, delete: if false;
+    }
+
+    // 14. App Settings
+    match /app_settings/{settingId} {
+      allow get: if isValidId(settingId) && isSignedIn();
+      allow list: if isSignedIn();
+
+      allow create, update: if isValidId(settingId) && isSuperAdmin()
+        && incoming().keys().hasAll(['appName', 'developerName', 'developerEmail', 'developerMobile', 'primaryAdminEmail', 'welcomeMessage', 'updatedBy', 'updatedAt'])
+        && incoming().keys().hasOnly(['appName', 'developerName', 'developerEmail', 'developerMobile', 'primaryAdminEmail', 'welcomeMessage', 'driveOAuthClientId', 'driveBackendUrl', 'updatedBy', 'updatedAt'])
+        && isValidAppSettings(incoming());
+
+      allow delete: if false;
+    }
+  }
+}
